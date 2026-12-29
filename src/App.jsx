@@ -699,6 +699,10 @@ const formatCurrency = (amount, currency = 'GBP', decimals = 0) => {
   }).format(amount);
 };
 
+// Bills switched off for a month (via Configure Month) stay saved but must not count towards totals
+const withoutHiddenBills = (expenses, excludedItems) =>
+  (expenses || []).filter(e => !(excludedItems || []).includes(e.name));
+
 const getMonthId = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 
 // --- UPGRADED HAPTIC + AUDIO FUNCTION ---
@@ -918,7 +922,8 @@ const AnalyticsDashboard = ({ user, onClose, currency, allocationRules }) => {
         snapshot.forEach(doc => {
           const val = doc.data();
           const salary = parseFloat(val.salary) || 0;
-          const expensesTotal = (val.expenses || []).reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
+          const activeExpenses = withoutHiddenBills(val.expenses, val.excludedItems);
+          const expensesTotal = activeExpenses.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
           const remainder = Math.max(0, salary - expensesTotal);
           const actuals = val.actualSavings || {};
           
@@ -972,7 +977,7 @@ const AnalyticsDashboard = ({ user, onClose, currency, allocationRules }) => {
               fullLabel: `${FULL_MONTH_NAMES[parseInt(doc.id.split('-')[1]) - 1]} ${doc.id.split('-')[0]}`,
               salary,
               expenses: expensesTotal,
-              rawExpenses: val.expenses || [],
+              rawExpenses: activeExpenses,
               remainder,
               pots: potData
             });
@@ -2365,7 +2370,7 @@ const HistoryReportView = ({ data, allocations, onClose, currency, bankDetails }
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {data.map((row, index) => {
-                  const totalExpenses = (row.expenses || []).reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0);
+                  const totalExpenses = withoutHiddenBills(row.expenses, row.excludedItems).reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0);
                   const salary = parseFloat(row.salary) || 0;
                   const remainder = Math.max(0, salary - totalExpenses);
                   const actuals = row.actualSavings || {};
@@ -5730,9 +5735,10 @@ export default function App() {
   const displayDefaultExpenses = effectiveSettings.defaultFixedExpenses;
   const displayActualSavings = effectiveActuals;
   // --- NEW: THE AUTO-TICK ENGINE ---
-  const displayExpensesAllRaw = effectiveExpenses.filter(e => !effectiveExcludedItems.includes(e.name));
+  const displayExpensesAllRaw = withoutHiddenBills(effectiveExpenses, effectiveExcludedItems);
   
-  const displayExpensesAll = displayExpensesAllRaw.map(expense => {
+  // Every bill in the month, hidden ones included. Edits must save THIS list, or hidden bills get wiped.
+  const allMonthExpenses = effectiveExpenses.map(expense => {
     const globalCounterpart = effectiveSettings.defaultFixedExpenses?.find(ge => ge.name === expense.name);
     
     // Upgrade path: Support legacy strings or new arrays
@@ -5770,6 +5776,7 @@ export default function App() {
     }
     return expense;
 });
+  const displayExpensesAll = withoutHiddenBills(allMonthExpenses, effectiveExcludedItems);
   const displayExpenses = displayExpensesAll; // Keeps legacy components safe
 
   // Toast Helper
@@ -6293,12 +6300,42 @@ export default function App() {
     logSystemEvent('Settings & Pots Configuration Saved', 'config');
     const settingsRef = doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'config');
     
+    const previousBillIds = (userSettings.defaultFixedExpenses || []).map(e => e.id);
+    const newBills = (newSettings.defaultFixedExpenses || []).filter(e => !previousBillIds.includes(e.id));
+
     // FIX: Enforce the complete flag and safely merge data!
     const finalDataToSave = { ...newSettings, onboardingComplete: true };
     await setDoc(settingsRef, finalDataToSave, { merge: true });
     
     setUserSettings(finalDataToSave); 
     showToast("Settings saved!");
+
+    if (newBills.length > 0 && !isTutorialMode) await offerNewBillsForMonth(newBills);
+  };
+
+  // Months that are already saved don't pick up new fixed bills by themselves, so offer to add them
+  const offerNewBillsForMonth = async (newBills) => {
+    try {
+      const monthRef = doc(db, 'artifacts', appId, 'users', user.uid, 'budgetData', getMonthId(currentDate));
+      const monthSnap = await getDoc(monthRef);
+      if (!monthSnap.exists()) return; // Unsaved months use the Settings list automatically
+
+      const monthExpenses = monthSnap.data().expenses || [];
+      const missing = newBills.filter(b => !monthExpenses.some(e => e.name === b.name));
+      if (missing.length === 0) return;
+
+      const monthLabel = `${FULL_MONTH_NAMES[currentDate.getMonth()]} ${currentDate.getFullYear()}`;
+      const names = missing.map(b => b.name).join(', ');
+      if (!confirm(`Add ${names} to ${monthLabel} too?`)) return;
+
+      await setDoc(monthRef, {
+        expenses: [...monthExpenses, ...missing.map(b => ({ ...b, paid: false }))]
+      }, { merge: true });
+      showToast(`Added to ${monthLabel}!`);
+    } catch (e) {
+      console.error("Error adding new bills to month", e);
+      showToast("Settings saved, but the new bill wasn't added to this month.");
+    }
   };
 
   const resetCurrentMonth = async () => {
@@ -6620,7 +6657,7 @@ export default function App() {
 
 
   const updateExpenseAmount = (id, newAmount) => {
-    const updatedExpenses = displayExpenses.map(e => 
+    const updatedExpenses = allMonthExpenses.map(e => 
       e.id === id ? { ...e, amount: parseFloat(newAmount) || 0 } : e
     );
     
@@ -6634,7 +6671,7 @@ export default function App() {
   };
 
   const updateExpenseName = (id, newName) => {
-    const updatedExpenses = displayExpenses.map(e => 
+    const updatedExpenses = allMonthExpenses.map(e => 
       e.id === id ? { ...e, name: newName } : e
     );
 
@@ -6649,7 +6686,7 @@ export default function App() {
 
   const toggleExpensePaid = (id) => {
     triggerHaptic();
-    const updatedExpenses = displayExpenses.map(e => 
+    const updatedExpenses = allMonthExpenses.map(e => 
       e.id === id ? { ...e, paid: !e.paid } : e
     );
 
@@ -6665,7 +6702,7 @@ export default function App() {
     triggerHaptic(); // Haptic
     const expName = displayExpenses.find(e => e.id === id)?.name || 'Unknown Bill';
     logSystemEvent(`Deleted expense: ${expName}`, 'action');
-    const updatedExpenses = displayExpenses.filter(e => e.id !== id);
+    const updatedExpenses = allMonthExpenses.filter(e => e.id !== id);
     
     if (isSandbox) {
         setSandboxExpenses(updatedExpenses);
@@ -6737,7 +6774,7 @@ export default function App() {
 };
 
   // --- UPDATED MATH USING EFFECTIVE DATA ---
-  const totalExpenses = effectiveExpenses.reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0);
+  const totalExpenses = displayExpensesAllRaw.reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0);
   const salaryNum = parseFloat(effectiveSalary) || 0;
   const remainder = Math.max(0, salaryNum - totalExpenses);
 
@@ -7090,7 +7127,7 @@ export default function App() {
         <MonthReportView 
           date={currentDate}
           salary={effectiveSalary} 
-          expenses={effectiveExpenses} 
+          expenses={displayExpensesAllRaw} 
           allocations={effectiveAllocations} 
           actuals={effectiveActuals} 
           onClose={() => setActiveReport(null)}
@@ -7339,7 +7376,7 @@ export default function App() {
                  {parseFloat(effectiveSalary) > 0 ? (
                     <BudgetWheel 
                       salary={effectiveSalary}
-                      expenses={effectiveExpenses}
+                      expenses={displayExpensesAllRaw}
                       allocations={effectiveAllocations}
                       currency={effectiveSettings.currency}
                       activeSlice={highlightedSlice}
