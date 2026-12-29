@@ -2547,8 +2547,11 @@ const CollapsibleSection = ({ title, count, children, defaultOpen = true }) => {
          </div>
          <ChevronRight className={`w-4 h-4 text-slate-300 transition-transform duration-300 ${isOpen ? 'rotate-90' : ''}`} />
       </button>
-      <div className={`transition-all duration-300 ease-in-out overflow-hidden ${isOpen ? 'max-h-[1000px] opacity-100' : 'max-h-0 opacity-0'}`}>
-         {children}
+      {/* Grid rows animate to the content's real height, so long lists are never cut off */}
+      <div className={`grid transition-all duration-300 ease-in-out ${isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
+         <div className="min-h-0 min-w-0 overflow-hidden">
+            {children}
+         </div>
       </div>
     </div>
   );
