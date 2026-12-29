@@ -1940,7 +1940,7 @@ const StatCard = ({ label, amount, icon: Icon, colorClass, subText, currency }) 
   </div>
 );
 
-const AllocationCard = ({ title, targetAmount, actualAmount, percentage, hexColor, currency, onUpdateActual, showRemainderButton, onFillRemainder }) => {
+const AllocationCard = ({ title, targetAmount, actualAmount, percentage, hexColor, currency, onUpdateActual, showRemainderButton, onFillRemainder, isTransferred, onToggleTransferred }) => {
   const actualNum = parseFloat(actualAmount) || 0;
   const progressPercent = Math.min(100, Math.max(0, (actualNum / targetAmount) * 100));
   const [showHelp, setShowHelp] = useState(false);
@@ -2043,6 +2043,22 @@ const AllocationCard = ({ title, targetAmount, actualAmount, percentage, hexColo
             </button>
           )}
         </div>
+
+        {/* TRANSFER CHECKLIST: a reminder only, never changes the amounts */}
+        {onToggleTransferred && (
+          <button
+            type="button"
+            aria-pressed={!!isTransferred}
+            aria-label={`${title} transferred`}
+            onClick={onToggleTransferred}
+            className={`mt-3 w-full flex items-center gap-3 px-3 py-3 rounded-xl border-2 text-sm font-bold text-left transition ${isTransferred ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-white border-slate-100 text-slate-500 hover:border-slate-200'}`}
+          >
+            <span className={`shrink-0 w-6 h-6 rounded-md border-2 flex items-center justify-center transition ${isTransferred ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 bg-slate-50'}`}>
+              {isTransferred && <Check className="w-4 h-4 stroke-[3]" />}
+            </span>
+            {isTransferred ? 'Transferred' : 'Mark as transferred'}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -5640,6 +5656,8 @@ export default function App() {
   const [sandboxSalary, setSandboxSalary] = useState('');
   const [sandboxExpenses, setSandboxExpenses] = useState([]);
   const [sandboxActualSavings, setSandboxActualSavings] = useState({});
+  const [potTransfers, setPotTransfers] = useState({}); // Pots ticked as transferred this month: { [potId]: true }
+  const [sandboxPotTransfers, setSandboxPotTransfers] = useState({});
   const [sandboxSettings, setSandboxSettings] = useState(null);
 
   const [userSettings, setUserSettings] = useState({
@@ -5683,6 +5701,8 @@ export default function App() {
   const effectiveActuals = demoData?.actualSavings !== undefined ? demoData.actualSavings : (
      isTutorialMode ? { t1: 400, t2: 240 } : (isSandbox ? sandboxActualSavings : actualSavings)
   );
+
+  const effectivePotTransfers = (demoData || isTutorialMode) ? {} : (isSandbox ? sandboxPotTransfers : potTransfers);
 
   // 5. Settings & Onboarding Overrides
   const effectiveSettings = demoData?.userSettings || (
@@ -5914,6 +5934,7 @@ export default function App() {
         setExpenses(currentExpenses);
         setSalary(data.salary || '');
         setActualSavings(data.actualSavings || {});
+        setPotTransfers(data.potTransfers || {});
         setExcludedItems(data.excludedItems || []);
 
         if (data.salary && !data.allocationRules) {
@@ -5989,6 +6010,7 @@ export default function App() {
         }
 
         setActualSavings({});
+        setPotTransfers({});
         setMonthAllocations(null);
       }
     });
@@ -6220,7 +6242,7 @@ export default function App() {
         } else {
             setSalary(data.salary || '');
             setExpenses(data.expenses || []);
-            saveData(data.salary, data.expenses, {}); // Don't copy actuals, they are new
+            saveData(data.salary, data.expenses, {}, excludedItems, monthAllocations, {}); // Don't copy actuals or transfer ticks, they are new
         }
         showToast("Copied from last month!");
       } else {
@@ -6233,7 +6255,7 @@ export default function App() {
   };
 
   // --- UPDATED SAVE DATA ---
-  const saveData = async (newSalary, newExpenses, newActuals, excluded = excludedItems, rules = monthAllocations) => {
+  const saveData = async (newSalary, newExpenses, newActuals, excluded = excludedItems, rules = monthAllocations, transfers = potTransfers) => {
     if (!user || isSandbox || activeDemoId) return; 
     const monthId = getMonthId(currentDate);
     const docRef = doc(db, 'artifacts', appId, 'users', user.uid, 'budgetData', monthId);
@@ -6245,6 +6267,7 @@ export default function App() {
       salary: newSalary, 
       expenses: newExpenses, 
       actualSavings: newActuals || actualSavings,
+      potTransfers: transfers,
       allocationRules: rulesToSave, 
       excludedItems: excluded,
       lastUpdated: new Date() 
@@ -6285,6 +6308,7 @@ export default function App() {
         setSandboxSalary('');
         setSandboxExpenses([]);
         setSandboxActualSavings({});
+        setSandboxPotTransfers({});
         showToast("Sandbox reset.");
         setShowSettings(false);
         return;
@@ -6539,6 +6563,18 @@ export default function App() {
      }
   };
 
+  const togglePotTransferred = (planId) => {
+     if (activeDemoId || isTutorialMode) return;
+     triggerHaptic();
+     if (isSandbox) {
+         setSandboxPotTransfers({ ...sandboxPotTransfers, [planId]: !sandboxPotTransfers[planId] });
+     } else {
+         const newTransfers = { ...potTransfers, [planId]: !potTransfers[planId] };
+         setPotTransfers(newTransfers);
+         saveData(salary, expenses, actualSavings, excludedItems, monthAllocations, newTransfers);
+     }
+  };
+
   const handleAddExpenseSave = (name, amount, logo) => {
     triggerHaptic(); // Haptic
     logSystemEvent(`Added expense: ${name}`, 'action');
@@ -6690,6 +6726,7 @@ export default function App() {
     setSandboxSalary(salary);
     setSandboxExpenses([...expenses]);
     setSandboxActualSavings({...actualSavings});
+    setSandboxPotTransfers({...potTransfers});
     
     // FIX: Clone your real settings into the sandbox
     setSandboxSettings(JSON.parse(JSON.stringify(userSettings))); 
@@ -7472,7 +7509,14 @@ export default function App() {
              <div className="flex items-center justify-between mb-6 relative z-30">
                 <div className="flex items-center gap-3">
                    <div className="p-2 bg-amber-100 text-amber-600 rounded-xl"><Target className="w-4 h-4" /></div>
-                   <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Your Money Map</h3>
+                   <div>
+                      <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Your Money Map</h3>
+                      {effectiveAllocations.length > 0 && (
+                         <p className="text-xs font-medium text-slate-500 mt-0.5">
+                            {effectiveAllocations.filter(p => effectivePotTransfers[p.id]).length} of {effectiveAllocations.length} pots transferred
+                         </p>
+                      )}
+                   </div>
                 </div>
 
 
@@ -7589,6 +7633,8 @@ export default function App() {
                           onUpdateActual={(val) => updateActualSavings(plan.id, val)}
                           showRemainderButton={isLastToFill}
                           onFillRemainder={() => fillRemainder(plan.id)}
+                          isTransferred={!!effectivePotTransfers[plan.id]}
+                          onToggleTransferred={() => togglePotTransferred(plan.id)}
                         />
                       </div>
                   );
