@@ -166,48 +166,6 @@ const RollingNumber = ({ value, currency = 'GBP', decimals = 0 }) => {
   return formatCurrency(displayValue, currency, decimals);
 };
 
-// HELPER 2: TILT CARD
-const TiltCard = ({ children, className }) => {
-  const [transform, setTransform] = useState('');
-  const [glare, setGlare] = useState('');
-
-  const handleMouseMove = (e) => {
-    const card = e.currentTarget;
-    const rect = card.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    
-    const centerX = rect.width / 2;
-    const centerY = rect.height / 2;
-    
-    const rotateX = ((y - centerY) / centerY) * -3; 
-    const rotateY = ((x - centerX) / centerX) * 3;
-
-    setTransform(`perspective(1000px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) scale3d(1.02, 1.02, 1.02)`);
-    setGlare(`radial-gradient(circle at ${x}px ${y}px, rgba(255,255,255,0.2), transparent 40%)`);
-  };
-
-  const handleMouseLeave = () => {
-    setTransform('perspective(1000px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)');
-    setGlare('none');
-  };
-
-  return (
-    <div 
-      className={`relative transition-transform duration-200 ease-out ${className}`}
-      onMouseMove={handleMouseMove}
-      onMouseLeave={handleMouseLeave}
-      style={{ transform, transformStyle: 'preserve-3d' }}
-    >
-      <div 
-        className="absolute inset-0 rounded-[inherit] pointer-events-none z-20 mix-blend-overlay"
-        style={{ background: glare }}
-      />
-      {children}
-    </div>
-  );
-};
-
 // HELPER 3: CONFETTI EXPLOSION
 const ConfettiExplosion = () => {
   const particles = Array.from({ length: 30 });
@@ -1722,7 +1680,7 @@ const BudgetWheel = ({ salary, expenses, allocations, currency, onSliceClick, ac
   return (
     <div className="bg-white p-6 rounded-[2.5rem] shadow-sm border border-slate-100 flex flex-col items-center justify-center relative overflow-hidden h-full">
       <div className="flex justify-between w-full mb-6">
-         <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider">Where your money goes</h3>
+         <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Where your money goes</h3>
          {(activeSlice || hoveredSlice) && (
              <button onClick={() => onSliceClick(null)} className="text-xs bg-slate-100 px-2 py-1 rounded text-slate-500 font-bold hover:bg-slate-200">
                  {activeSlice ? 'Reset View' : 'Peek View'}
@@ -1945,126 +1903,135 @@ const StatCard = ({ label, amount, icon: Icon, colorClass, subText, currency }) 
   </div>
 );
 
-const AllocationCard = ({ title, targetAmount, actualAmount, percentage, hexColor, currency, onUpdateActual, showRemainderButton, onFillRemainder, isTransferred, onToggleTransferred }) => {
+// Compact pot row: transferred tick always visible, amount box opens on tap
+const PotRow = ({ title, targetAmount, actualAmount, percentage, hexColor, currency, onUpdateActual, isTransferred, onToggleTransferred }) => {
+  const [isOpen, setIsOpen] = useState(false);
   const actualNum = parseFloat(actualAmount) || 0;
-  const progressPercent = Math.min(100, Math.max(0, (actualNum / targetAmount) * 100));
-  const [showHelp, setShowHelp] = useState(false);
-  
-  // JUICE: Confetti Trigger
-  const isComplete = progressPercent >= 100 && targetAmount > 0;
-  
+  const progressPercent = targetAmount > 0 ? Math.min(100, Math.max(0, (actualNum / targetAmount) * 100)) : 0;
+  const isComplete = progressPercent >= 100;
   const activeColor = hexColor || '#10b981';
+  const currencySymbol = currency === 'GBP' ? '£' : currency === 'USD' ? '$' : '€';
 
   return (
-    <div
-      className="bg-white p-5 rounded-[1.5rem] border border-slate-100 transition-all duration-300 group relative overflow-hidden btn-press"
-      style={{
-        boxShadow: `0 10px 15px -3px ${activeColor}20, 0 4px 6px -2px ${activeColor}10`
-      }}
-    >
-      {/* JUICE: Confetti restricted to card */}
+    <div className={`relative overflow-hidden rounded-2xl border transition-colors ${isTransferred ? 'bg-emerald-50/60 border-emerald-200' : 'bg-white border-slate-200'}`}>
       {isComplete && <ConfettiExplosion />}
-      
-      {/* Header */}
-      <div className="flex justify-between items-start mb-4 relative z-10">
-        <div className="flex items-center gap-3">
-          <div 
-            className="w-10 h-10 rounded-xl flex items-center justify-center transition-colors"
-            style={{ backgroundColor: `${activeColor}20`, color: activeColor }}
-          >
-            {isComplete ? <Check className="w-5 h-5 animate-bounce" /> : <Target className="w-5 h-5" />}
-          </div>
-          <div>
-            <h4 className="font-bold text-slate-800 text-sm leading-tight">{title}</h4>
-            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mt-0.5">{percentage}% Pot</p>
-          </div>
-        </div>
-        <div className="text-right">
-          <div className="font-bold text-slate-800 text-lg leading-tight">
-             <RollingNumber value={actualNum} currency={currency} />
-          </div>
-          <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wide mt-1">
-            Target: {formatCurrency(targetAmount, currency)}
-          </div>
-        </div>
-      </div>
 
-      {/* Progress Bar Background */}
-      <div className="h-3 w-full bg-slate-100 rounded-full overflow-hidden mb-4 relative z-10">
-        <div 
-          className="h-full rounded-full transition-all duration-1000 ease-out relative"
-          style={{ width: `${progressPercent}%`, backgroundColor: activeColor }}
+      <div className="relative z-10 flex items-center">
+        {/* Transferred tick: a reminder only, never changes the amounts */}
+        <button
+          type="button"
+          aria-pressed={!!isTransferred}
+          aria-label={`${title} transferred`}
+          onClick={onToggleTransferred}
+          className="shrink-0 w-14 self-stretch min-h-[64px] flex items-center justify-center"
         >
-             <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-r from-transparent via-white/30 to-transparent opacity-50"></div>
-        </div>
-      </div>
+          <span className={`w-7 h-7 rounded-lg border-2 flex items-center justify-center transition ${isTransferred ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 bg-white'}`}>
+            {isTransferred && <Check className="w-4 h-4 stroke-[3]" />}
+          </span>
+        </button>
 
-      {/* Input Row */}
-      <div className="relative z-10">
-        {showHelp && (
-            <div className="fixed inset-0 z-40 cursor-default" onClick={() => setShowHelp(false)}></div>
-        )}
-
-        <div className="relative flex items-center gap-1.5 mb-1.5 ml-1 w-fit">
-           <label className="block text-[10px] font-bold text-slate-400 uppercase">Actual Money Deposited</label>
-           <button 
-             onClick={() => setShowHelp(!showHelp)}
-             className="focus:outline-none transition hover:scale-110 active:scale-95"
-           >
-             <HelpCircle className="w-3 h-3 text-slate-500" />
-           </button>
-           
-           {showHelp && (
-             <div className="absolute bottom-full left-0 mb-2 w-48 bg-slate-800 text-white text-xs rounded-lg p-3 shadow-xl z-50 animate-in fade-in zoom-in-95 origin-bottom-left font-normal normal-case">
-                <div className="absolute -bottom-1 left-4 w-2 h-2 bg-slate-800 rotate-45"></div>
-                <strong>What is this?</strong><br/>
-                Type the exact amount you just transferred to this pot in your real bank app.
-             </div>
-           )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">{currency === 'GBP' ? '£' : currency === 'USD' ? '$' : '€'}</span>
-            <input 
-              type="number" 
-              placeholder="0"
-              value={actualAmount}
-              onChange={(e) => onUpdateActual(e.target.value)}
-              className="w-full pl-7 pr-3 py-3 bg-white border-2 border-slate-100 rounded-xl text-base font-bold text-slate-800 outline-none focus:border-transparent focus:ring-4 transition shadow-sm placeholder:text-slate-300 placeholder:font-normal"
-              style={{ '--tw-ring-color': `${activeColor}30` }} 
-            />
-          </div>
-          
-          {/* ALWAYS RENDER THE TICK BUTTON */}
-          {onUpdateActual && (
-            <button 
-              onClick={() => onUpdateActual(targetAmount)}
-              className="px-3 py-3 rounded-xl text-xs font-bold transition border-2 hover:opacity-100 opacity-70 h-full flex justify-center items-center"
-              style={{ color: activeColor, borderColor: `${activeColor}30`, backgroundColor: `${activeColor}10` }}
-              title="Match Target"
-            >
-              <Check className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {/* TRANSFER CHECKLIST: a reminder only, never changes the amounts */}
-        {onToggleTransferred && (
-          <button
-            type="button"
-            aria-pressed={!!isTransferred}
-            aria-label={`${title} transferred`}
-            onClick={onToggleTransferred}
-            className={`mt-3 w-full flex items-center gap-3 px-3 py-3 rounded-xl border-2 text-sm font-bold text-left transition ${isTransferred ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-white border-slate-100 text-slate-500 hover:border-slate-200'}`}
-          >
-            <span className={`shrink-0 w-6 h-6 rounded-md border-2 flex items-center justify-center transition ${isTransferred ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 bg-slate-50'}`}>
-              {isTransferred && <Check className="w-4 h-4 stroke-[3]" />}
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          aria-label={`${title} amount`}
+          onClick={() => setIsOpen(!isOpen)}
+          className="flex-1 min-w-0 flex items-center gap-3 py-3 pr-3 text-left"
+        >
+          <span className="flex-1 min-w-0">
+            <span className="flex items-center gap-2">
+              <span className="shrink-0 w-2.5 h-2.5 rounded-full" style={{ backgroundColor: activeColor }}></span>
+              <span className="font-bold text-slate-800 text-sm sm:text-base truncate">{title}</span>
             </span>
-            {isTransferred ? 'Transferred' : 'Mark as transferred'}
-          </button>
-        )}
+            <span className={`block text-xs font-medium mt-0.5 ${isTransferred ? 'text-emerald-700' : 'text-slate-500'}`}>
+              {isTransferred ? 'Transferred' : actualNum > 0 ? `${formatCurrency(actualNum, currency)} put in` : 'Not transferred yet'}
+              {isTransferred && actualNum > 0 && ` · ${formatCurrency(actualNum, currency)} in`}
+            </span>
+          </span>
+          <span className="text-right shrink-0">
+            <span className="block font-bold text-slate-800 text-base">{formatCurrency(targetAmount, currency)}</span>
+            <span className="block text-xs font-medium text-slate-500">{percentage}% target</span>
+          </span>
+          <ChevronDown className={`shrink-0 w-4 h-4 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+        </button>
       </div>
+
+      {actualNum > 0 && (
+        <div className="relative z-10 h-1 bg-slate-100">
+          <div className="h-full transition-all duration-700" style={{ width: `${progressPercent}%`, backgroundColor: activeColor }}></div>
+        </div>
+      )}
+
+      {isOpen && (
+        <div className="relative z-10 px-4 pb-4 pt-3 border-t border-slate-100">
+          <label className="block">
+            <span className="block text-xs font-bold text-slate-600 mb-1.5">Amount you put in</span>
+            <span className="relative block">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-sm font-bold">{currencySymbol}</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                placeholder="0"
+                value={actualAmount ?? ''}
+                onChange={(e) => onUpdateActual(e.target.value)}
+                className="w-full pl-7 pr-3 py-3 bg-white border-2 border-slate-200 rounded-xl text-base font-bold text-slate-800 outline-none focus:border-slate-400 placeholder:text-slate-400 placeholder:font-normal"
+              />
+            </span>
+          </label>
+          <button type="button" onClick={() => onUpdateActual(targetAmount)} className="mt-1 py-2.5 text-sm font-bold text-indigo-600 hover:text-indigo-800">
+            Use target ({formatCurrency(targetAmount, currency)})
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Labelled menu for the month's expense actions
+const ExpenseOptionsMenu = ({ sortMode, onSort, onConfigure, onCopy }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const menuRef = React.useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const closeOnOutside = (e) => { if (!menuRef.current?.contains(e.target)) setIsOpen(false); };
+    const closeOnEscape = (e) => { if (e.key === 'Escape') setIsOpen(false); };
+    document.addEventListener('pointerdown', closeOnOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [isOpen]);
+
+  const run = (action) => { setIsOpen(false); action(); };
+  const itemClass = "w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left text-sm font-bold text-slate-700 hover:bg-slate-50";
+
+  return (
+    <div ref={menuRef} className="relative shrink-0">
+      <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className="h-full flex items-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-3 rounded-2xl text-sm font-bold transition">
+        Options <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+      {isOpen && (
+        <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl shadow-2xl border border-slate-200 p-2 z-50">
+          <button type="button" onClick={() => run(onConfigure)} className={itemClass}>
+            <Settings className="w-5 h-5 text-slate-500 shrink-0" /> Choose this month's bills and pots
+          </button>
+          <button type="button" onClick={() => run(onCopy)} className={itemClass}>
+            <Copy className="w-5 h-5 text-slate-500 shrink-0" />
+            <span>Copy last month<span className="block text-xs font-medium text-slate-500">Replaces everything in this month</span></span>
+          </button>
+          <div className="border-t border-slate-100 mt-1 pt-3 px-3 pb-2">
+            <p className="text-xs font-bold text-slate-500 mb-2">Sort bills by</p>
+            <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
+              {[['date', 'Added'], ['amount-desc', 'Amount'], ['name', 'Name']].map(([mode, label]) => (
+                <button key={mode} type="button" aria-pressed={sortMode === mode} onClick={() => run(() => onSort(mode))} className={`py-2.5 rounded-lg text-xs font-bold transition ${sortMode === mode ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -2563,8 +2530,8 @@ const CollapsibleSection = ({ title, count, children, defaultOpen = true }) => {
         className="w-full flex items-center justify-between bg-slate-50/80 px-6 py-3 border-y border-slate-100 hover:bg-slate-100 transition group"
       >
          <div className="flex items-center gap-2">
-            <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest group-hover:text-slate-600 transition">{title}</h4>
-            <span className="bg-slate-200 text-slate-600 text-[9px] font-bold px-1.5 py-0.5 rounded-full">{count}</span>
+            <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider">{title}</h4>
+            <span className="bg-slate-200 text-slate-700 text-xs font-bold px-2 py-0.5 rounded-full">{count}</span>
          </div>
          <ChevronRight className={`w-4 h-4 text-slate-300 transition-transform duration-300 ${isOpen ? 'rotate-90' : ''}`} />
       </button>
@@ -3254,7 +3221,7 @@ const HelpModal = ({ onClose, onStartTutorial }) => {
                 <h4 className="font-bold text-slate-800 text-sm">The Budget Wheel</h4>
                 <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                   This pie chart visualizes your Net Salary. The <span className="text-red-500 font-bold">Red</span> slice is your expenses. The other colors are your savings pots. 
-                  <br/><strong>Tip:</strong> Tap any slice to isolate that specific category.
+                  <br/><strong>Tip:</strong> Tap a name under the chart to see its amount.
                 </p>
              </div>
           </div>
@@ -5443,8 +5410,6 @@ export default function App() {
   const [showPaceModal, setShowPaceModal] = useState(false);
   const [paceView, setPaceView] = useState('daily'); // 'daily' or 'weekly'
 
-  const [touchStart, setTouchStart] = useState(null); // <--- ADD THIS
-  const [touchEnd, setTouchEnd] = useState(null);     // <--- ADD THIS
 
   const [isFindingSalary, setIsFindingSalary] = useState(false);
 
@@ -5681,7 +5646,7 @@ export default function App() {
   const [searchTerm, setSearchTerm] = useState(''); // Added search state
   const [sortMode, setSortMode] = useState('date');
 
-  const [highlightedSlice, setHighlightedSlice] = useState(null); // 'expenses' or pot ID
+  const [highlightedSlice, setHighlightedSlice] = useState(null); // Wheel only: 'expenses', 'current_account' or pot ID
 
   // --- DATA SOURCE LOGIC (Real vs Sandbox vs Admin Demo) ---
 
@@ -6738,12 +6703,9 @@ export default function App() {
     setShowDatePicker(false);
   };
   
-  const toggleSort = () => {
+  const chooseSort = (mode) => {
     triggerHaptic();
-    if (sortMode === 'date') setSortMode('amount-desc');
-    else if (sortMode === 'amount-desc') setSortMode('name');
-    else setSortMode('date');
-    showToast(`Sorting by ${sortMode === 'date' ? 'Amount' : sortMode === 'amount-desc' ? 'Name' : 'Date'}`);
+    setSortMode(mode);
   };
 
   const toggleSandbox = () => {
@@ -6796,13 +6758,6 @@ export default function App() {
   // 4. Daily Pace
   const rawPace = daysUntilPayday > 0 ? (currentAccountActual / daysUntilPayday) : 0;
   const dailyAllowance = parseFloat(rawPace.toFixed(2));
-  const daysLeftLabel = `Next Payday`;
-
-  // Count filled plans using effectiveSettings & effectiveActuals
-  const filledPlansCount = effectiveSettings.allocationRules.filter(plan => {
-      const val = effectiveActuals[plan.id];
-      return val !== undefined && val !== '';
-  }).length;
 
   // Filter Expenses using displayExpensesAll (This correctly hides excluded items)
   let filteredExpenses = displayExpensesAll.filter(e => 
@@ -6815,21 +6770,12 @@ export default function App() {
     filteredExpenses.sort((a, b) => a.name.localeCompare(b.name));
   }
   
-  let finalExpenses = filteredExpenses;
-  
-  // If "Expenses" slice is clicked, show ALL expenses. If a POT slice is clicked, hide expenses.
-  // Note: Since this table only shows expenses, clicking a Savings Pot effectively hides the table content 
-  // or we could show nothing. For better UX, let's say clicking 'expenses' shows this table, 
-  // and clicking a pot shows NOTHING here (focusing user on the Pot cards).
-  
-  // Actually, a better UX for the list: 
-  // If highlightedSlice is 'expenses', show all expenses.
-  // If highlightedSlice is null, show all.
-  // If highlightedSlice is a pot ID, show nothing (or maybe filter if we had categories).
-  
-  if (highlightedSlice && highlightedSlice !== 'expenses') {
-     finalExpenses = []; // Hide expenses if focusing on a savings pot
-  }
+  // Paid bills drop to the bottom, keeping the chosen order within each half
+  const finalExpenses = [...filteredExpenses.filter(e => !e.paid), ...filteredExpenses.filter(e => e.paid)];
+
+  // Progress uses every visible bill in the month, whatever is typed in the search box
+  const paidBillsCount = displayExpensesAll.filter(e => e.paid).length;
+  const leftToPay = displayExpensesAll.reduce((sum, e) => e.paid ? sum : sum + (parseFloat(e.amount) || 0), 0);
 
   const fixedExpenses = finalExpenses.filter(e => e.type === 'fixed');
   const variableExpenses = finalExpenses.filter(e => e.type === 'variable');
@@ -6959,7 +6905,8 @@ export default function App() {
           triggerHaptic();
           setIsAddingExpense(true);
         }}
-        className={`fixed bottom-6 right-6 text-white px-6 py-4 rounded-full shadow-xl hover:shadow-2xl hover:scale-105 active:scale-95 transition-all duration-300 z-40 print:hidden flex items-center gap-2 font-bold ${isSandbox ? 'bg-indigo-600' : 'bg-slate-900'}`}
+        aria-label="Add one-off expense"
+        className={`fixed bottom-4 right-4 sm:bottom-6 sm:right-6 text-white w-12 h-12 justify-center sm:w-auto sm:h-auto sm:px-6 sm:py-4 rounded-full shadow-xl hover:shadow-2xl hover:scale-105 active:scale-95 transition-all duration-300 z-40 print:hidden flex items-center gap-2 font-bold ${isSandbox ? 'bg-indigo-600' : 'bg-slate-900'}`}
       >
         <Plus className="w-5 h-5" /> <span className="hidden sm:inline">Add One-Off Expense</span>
       </button>
@@ -7253,7 +7200,7 @@ export default function App() {
           
           {/* Main Pill Controls*/}
           <div className="flex items-center justify-between bg-white backdrop-blur-xl p-1.5 rounded-full shadow-2xl border border-white/40 ring-1 ring-white/60 transition-all duration-300">
-            <button onClick={() => changeMonth(-1)} className="p-2 hover:bg-slate-100 rounded-full transition text-slate-500">
+            <button aria-label="Previous month" onClick={() => changeMonth(-1)} className="p-3 hover:bg-slate-100 rounded-full transition text-slate-500">
               <ChevronLeft className="w-5 h-5" />
             </button>
             
@@ -7268,7 +7215,7 @@ export default function App() {
               {MONTH_NAMES[currentDate.getMonth()]} {currentDate.getFullYear()}
             </button>
             
-            <button onClick={() => changeMonth(1)} className="p-2 hover:bg-slate-100 rounded-full transition text-slate-500">
+            <button aria-label="Next month" onClick={() => changeMonth(1)} className="p-3 hover:bg-slate-100 rounded-full transition text-slate-500">
               <ChevronRight className="w-5 h-5" />
             </button>
           </div>
@@ -7309,241 +7256,91 @@ export default function App() {
           )}
         </div>
 
-        {/* --- BENTO GRID LAYOUT --- */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-6">
-          
-          {/* TILE 1: THE COCKPIT (Salary + Wheel) - Spans 2 Columns */}
-          <TiltCard className="md:col-span-2 bg-white rounded-[2.5rem] p-8 shadow-sm border border-slate-200/60 relative overflow-hidden group">
-             {/* Subtle background mesh for the "Cockpit" feel */}
-             <div className="absolute top-0 right-0 w-64 h-64 bg-slate-50 rounded-full -mr-16 -mt-16 group-hover:bg-emerald-50/50 transition duration-700"></div>
-             
-            <div className="relative z-10 flex flex-col md:flex-row items-center justify-between h-full gap-8">
-              {/* Left: Salary Input */}
-              <div className="w-full md:w-1/2 space-y-2">
-                  <div className="flex items-center gap-2 mb-4">
-                  <div className="bg-slate-900 text-white p-2 rounded-xl"><Wallet className="w-4 h-4" /></div>
-                  <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Monthly Income</span>
-                  </div>
-                  
-                  {/* NEW FLEX WRAPPER FOR INPUT + BUTTON */}
-                  <div className="relative flex flex-row md:flex-col items-center md:items-start gap-2 sm:gap-4 md:gap-3 w-full">
-                      <div className="relative flex-1 md:w-full min-w-0">
-                        <span className="absolute left-0 top-1/2 -translate-y-1/2 text-2xl sm:text-3xl font-medium text-slate-300">
-                            {effectiveSettings.currency === 'GBP' ? '£' : effectiveSettings.currency === 'USD' ? '$' : '€'}
-                        </span>
-                        <input 
-                            type="text" 
-                            value={formatNumberWithCommas(effectiveSalary)} 
-                            onChange={(e) => {
-                                const rawVal = e.target.value.replace(/,/g, '');
-                                if (!isNaN(rawVal)) updateSalary(rawVal);
-                            }}
-                            onBlur={(e) => {
-                                const finalVal = safeCalculate(e.target.value.replace(/,/g, ''));
-                                updateSalary(finalVal);
-                                if (!isSandbox && finalVal) logSystemEvent(`Salary Updated: ${finalVal}`, 'action');
-                            }}
-                            placeholder="0.00"
-                            className="w-full min-w-0 bg-transparent border-none text-3xl sm:text-4xl lg:text-5xl font-bold text-slate-800 placeholder-slate-200 outline-none pl-6 sm:pl-8 pr-2 sm:pr-4 tracking-tight truncate"
-                        />
-                      </div>
-                      
-                      {/* THE RECTANGULAR MAGIC BUTTON */}
-                      <button 
-                        onClick={handleFindSalary}
-                        disabled={isFindingSalary || isSandbox}
-                        title="Auto-detect from bank"
-                        className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 bg-indigo-50 text-indigo-600 border border-indigo-100 hover:bg-indigo-100 hover:border-indigo-200 rounded-xl transition-all active:scale-95 shadow-sm group shrink-0 disabled:opacity-50 disabled:cursor-not-allowed w-auto"
-                      >
-                        {isFindingSalary ? (
-                           <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
-                        ) : (
-                           <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 group-hover:scale-110 transition-transform" />
-                        )}
-                        <span className="text-[10px] md:text-xs font-bold uppercase tracking-widest">
-                            {isFindingSalary ? 'Syncing...' : 'Auto-Find'}
-                        </span>
-                      </button>
-                  </div>
-                  
-                  <p className="text-sm text-slate-400 font-medium pl-1 md:mt-1">
-                    Tap to edit manually or Auto-Find
-                  </p>
-              </div>
-
-               {/* Right: The Wheel */}
-               <div className="w-full md:w-1/2 flex justify-center scale-110">
-                 {parseFloat(effectiveSalary) > 0 ? (
-                    <BudgetWheel 
-                      salary={effectiveSalary}
-                      expenses={displayExpensesAllRaw}
-                      allocations={effectiveAllocations}
-                      currency={effectiveSettings.currency}
-                      activeSlice={highlightedSlice}
-                      onSliceClick={setHighlightedSlice}
-                      bankColor={effectiveSettings.bankDetails?.color}
-                    />
-                 ) : (
-                   <div className="h-48 flex items-center justify-center text-slate-300 font-bold border-2 border-dashed border-slate-100 rounded-full w-48 aspect-square">
-                     No Budget Set
-                   </div>
-                 )}
-               </div>
-             </div>
-          </TiltCard>
-
-          {/* TILE 2 & 3: STATS STACK - Spans 1 Column */}
-          <div className="flex flex-col gap-5">
-             
-             {/* Stat 1: Total Spent & Remaining (UPDATED) */}
-             <div className="flex-1 bg-white p-5 rounded-[2.5rem] shadow-sm border border-slate-200/60 flex flex-col justify-center relative overflow-hidden group">
-                {/* Subtle Background Blob */}
-                <div className="absolute bottom-0 right-0 w-32 h-32 bg-slate-50 rounded-full -mr-8 -mb-8 group-hover:scale-110 transition duration-500"></div>
-                
-                <div className="relative z-10 grid grid-cols-2 gap-2 border-slate-100">
-                  {/* Left: Total Bills */}
-                  <div>
-                    <div className="flex items-center gap-1.5 mb-2">
-                      <div className="p-1.5 bg-rose-100 text-rose-600 rounded-lg"><TrendingDown className="w-3 h-3" /></div>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">Bills</span>
-                    </div>
-                    <span className="text-xl md:text-2xl font-black text-slate-800 tracking-tight block">
-                      -<RollingNumber value={totalExpenses} currency={effectiveSettings.currency} />
-                    </span>
-                  </div>
-
-                  {/* Right: Left from Salary */}
-                  <div className="text-right border-l border-slate-100 pl-4">
-                    <div className="flex items-center justify-end gap-1.5 mb-2">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">Left</span>
-                      <div className="p-1.5 bg-emerald-100 text-emerald-600 rounded-lg"><TrendingUp className="w-3 h-3" /></div>
-                    </div>
-                    <span className="text-xl md:text-2xl font-black text-emerald-500 tracking-tight block">
-                      <RollingNumber value={salaryNum - totalExpenses} currency={effectiveSettings.currency} />
-                    </span>
-                  </div>
+        {/* --- AT A GLANCE: what's safe to spend --- */}
+        <div className={`rounded-[2rem] p-5 sm:p-6 mb-4 shadow-sm border ${salaryNum <= 0 ? 'bg-white border-slate-200' : isLow ? 'bg-rose-50 border-rose-200' : isHealthy ? 'bg-emerald-50 border-emerald-200' : 'bg-indigo-50 border-indigo-200'}`}>
+          {salaryNum > 0 ? (
+            <>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="flex gap-1 bg-white/80 p-1 rounded-xl">
+                  {[['daily', 'Per day'], ['weekly', 'Per week']].map(([view, label]) => (
+                    <button key={view} type="button" aria-pressed={paceView === view} onClick={() => setPaceView(view)} className={`px-3 py-2.5 rounded-lg text-xs font-bold transition ${paceView === view ? 'bg-slate-900 text-white' : 'text-slate-600'}`}>
+                      {label}
+                    </button>
+                  ))}
                 </div>
-             </div>
-
-             {/* Stat 2: Days Left */}
-             <div className="flex-1 bg-white p-6 rounded-[2.5rem] shadow-sm border border-slate-200/60 flex flex-col justify-center relative overflow-hidden group">
-                <div className="absolute bottom-0 right-0 w-32 h-32 bg-blue-50 rounded-full -mr-8 -mb-8 group-hover:scale-110 transition duration-500"></div>
-                <div className="relative z-10">
-                  <div className="flex items-center gap-2 mb-2">
-                    <div className="p-2 bg-blue-100 text-blue-600 rounded-lg"><Calendar className="w-4 h-4" /></div>
-                    <span className="text-xs font-bold text-slate-400 uppercase">{daysLeftLabel}</span>
-                  </div>
-                  <div className="flex items-baseline">
-                     <span className="text-3xl font-bold text-slate-800 tracking-tight">
-                       {daysUntilPayday}
-                     </span>
-                     <span className="text-xs text-slate-400 ml-1 font-bold lowercase">
-                       days
-                     </span>
-                  </div>
-                  {/* Displays the actual date, e.g. "until 28 Jan" */}
-                  <span className="text-[10px] text-slate-400 font-medium mt-1 block">
-                     until {targetPaydayDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
-                  </span>
-                </div>
-             </div>
-             
-             {/* --- PASTE THIS NEW WIDGET BELOW --- */}
-             {/* Stat 3: Daily/Weekly Pace Widget (SWIPEABLE + 2 DECIMALS) */}
-             <div 
-                // SWIPE HANDLERS START
-                onTouchStart={(e) => {
-                  setTouchEnd(null); 
-                  setTouchStart(e.targetTouches[0].clientX);
-                }}
-                onTouchMove={(e) => setTouchEnd(e.targetTouches[0].clientX)}
-                onTouchEnd={() => {
-                  if (!touchStart || !touchEnd) return;
-                  const distance = touchStart - touchEnd;
-                  const isLeftSwipe = distance > 50;
-                  const isRightSwipe = distance < -50;
-                  
-                  if (isLeftSwipe) {
-                     setPaceView('weekly');
-                     if (window.navigator.vibrate) window.navigator.vibrate(10);
-                  }
-                  if (isRightSwipe) {
-                     setPaceView('daily');
-                     if (window.navigator.vibrate) window.navigator.vibrate(10);
-                  }
-                }}
-                // SWIPE HANDLERS END
-                className={`flex-1 p-6 rounded-[2.5rem] shadow-sm border flex flex-col justify-center text-center relative overflow-hidden group transition-all duration-500 cursor-grab active:cursor-grabbing
-                ${isLow ? 'bg-rose-50 border-rose-200 animate-throb' : 
-                  isHealthy ? 'bg-emerald-50 border-emerald-200 animate-breathe' : 
-                  'bg-indigo-50 border-indigo-100'}`}
-             >
-                {/* Decorative Top Bar */}
-                <div className={`absolute top-0 left-0 w-full h-1.5 ${isLow ? 'bg-rose-400' : isHealthy ? 'bg-emerald-400' : 'bg-indigo-200/50'}`}></div>
-                
-                {/* Settings Icon (Top Right) */}
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation(); // Prevent swipe when clicking settings
-                    setShowPaceModal(true);
-                  }}
-                  className={`absolute top-3 right-3 p-1.5 rounded-full transition hover:bg-black/5 ${isLow ? 'text-rose-400' : isHealthy ? 'text-emerald-500' : 'text-indigo-300'}`}
-                >
-                   <Settings className="w-3.5 h-3.5" />
+                <button type="button" aria-label="Spending targets" onClick={() => setShowPaceModal(true)} className="w-11 h-11 flex items-center justify-center rounded-full text-slate-600 hover:bg-black/5 transition">
+                  <Settings className="w-5 h-5" />
                 </button>
-
-                {/* Main Label */}
-                <div className="flex items-center justify-center gap-2 mb-1">
-                   {/* Left Arrow Hint (Only visible on Weekly) */}
-                   <ChevronLeft className={`w-3 h-3 transition-opacity ${isWeekly ? 'opacity-30' : 'opacity-0'}`} />
-                   
-                   <span className={`text-[10px] font-bold uppercase tracking-widest ${isLow ? 'text-rose-600' : isHealthy ? 'text-emerald-600' : 'text-indigo-400'}`}>
-                      {isWeekly ? 'Weekly Pace' : 'Daily Pace'}
-                   </span>
-
-                   {/* Right Arrow Hint (Only visible on Daily) */}
-                   <ChevronRight className={`w-3 h-3 transition-opacity ${!isWeekly ? 'opacity-30' : 'opacity-0'}`} />
-                </div>
-                
-                {/* Rolling Number Display (UPDATED DECIMALS) */}
-                <div className="flex items-baseline justify-center gap-1 min-h-[40px]">
-                   <span className={`text-3xl font-black tracking-tight ${isLow ? 'text-rose-700' : isHealthy ? 'text-emerald-700' : 'text-indigo-700'}`}>
-                     <RollingNumber 
-                        value={displayPace} 
-                        currency={effectiveSettings.currency} 
-                        decimals={2}  // <--- CHANGED TO 2 DECIMAL PLACES
-                     />
-                   </span>
-                </div>
-                
-                <p className={`text-[10px] mt-2 font-medium opacity-80 px-2 min-h-[30px] ${isLow ? 'text-rose-600' : isHealthy ? 'text-emerald-600' : 'text-indigo-400'}`}>
-                   {isLow ? 'Running Low! Slow down.' : isHealthy ? 'Healthy budget. Doing great!' : 'Safe spend limit.'}
-                </p>
-
-                {/* Pagination Dots (Bottom) */}
-                <div className="flex justify-center gap-1.5 mt-3">
-                   <button 
-                     onClick={() => setPaceView('daily')}
-                     className={`w-2 h-2 rounded-full transition-all ${!isWeekly ? (isLow ? 'bg-rose-400' : isHealthy ? 'bg-emerald-500' : 'bg-indigo-400') : 'bg-black/10 hover:bg-black/20'}`}
-                   />
-                   <button 
-                     onClick={() => setPaceView('weekly')}
-                     className={`w-2 h-2 rounded-full transition-all ${isWeekly ? (isLow ? 'bg-rose-400' : isHealthy ? 'bg-emerald-500' : 'bg-indigo-400') : 'bg-black/10 hover:bg-black/20'}`}
-                   />
-                </div>
-             </div>
-             {/* ----------------------------------- */}
+              </div>
+              <p className="text-sm font-bold text-slate-600">Safe to spend</p>
+              <p className={`text-4xl sm:text-5xl font-black tracking-tight ${isLow ? 'text-rose-700' : isHealthy ? 'text-emerald-700' : 'text-indigo-700'}`}>
+                <RollingNumber value={displayPace} currency={effectiveSettings.currency} decimals={2} />
+              </p>
+              <p className="text-sm font-medium text-slate-600 mt-1">
+                {isLow ? 'Running low, slow down.' : isHealthy ? 'Healthy budget. Doing great!' : 'On track until payday.'}
+              </p>
+            </>
+          ) : (
+            <p className="text-sm font-bold text-slate-700">Enter your income below to see what's safe to spend.</p>
+          )}
+          <div className="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-black/10">
+            <div>
+              <p className="text-xs font-bold text-slate-600">Bills</p>
+              <p className="text-lg sm:text-xl font-black text-slate-800 tracking-tight"><RollingNumber value={totalExpenses} currency={effectiveSettings.currency} /></p>
+            </div>
+            <div>
+              <p className="text-xs font-bold text-slate-600">After bills</p>
+              <p className={`text-lg sm:text-xl font-black tracking-tight ${salaryNum - totalExpenses < 0 ? 'text-rose-700' : 'text-slate-800'}`}><RollingNumber value={salaryNum - totalExpenses} currency={effectiveSettings.currency} /></p>
+            </div>
+            <div>
+              <p className="text-xs font-bold text-slate-600">Payday {targetPaydayDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</p>
+              <p className="text-lg sm:text-xl font-black text-slate-800 tracking-tight">{daysUntilPayday} {daysUntilPayday === 1 ? 'day' : 'days'}</p>
+            </div>
           </div>
         </div>
 
-        
+        {/* --- MONTHLY INCOME --- */}
+        <div className="bg-white rounded-[2rem] px-5 py-4 sm:px-6 mb-4 shadow-sm border border-slate-200/60 flex items-center gap-3">
+          <label className="flex-1 min-w-0">
+            <span className="block text-xs font-bold text-slate-600">Monthly income</span>
+            <span className="relative block">
+              <span className="absolute left-0 top-1/2 -translate-y-1/2 text-xl font-medium text-slate-500">
+                {effectiveSettings.currency === 'GBP' ? '£' : effectiveSettings.currency === 'USD' ? '$' : '€'}
+              </span>
+              <input 
+                type="text" 
+                inputMode="decimal"
+                value={formatNumberWithCommas(effectiveSalary)} 
+                onChange={(e) => {
+                    const rawVal = e.target.value.replace(/,/g, '');
+                    if (!isNaN(rawVal)) updateSalary(rawVal);
+                }}
+                onBlur={(e) => {
+                    const finalVal = safeCalculate(e.target.value.replace(/,/g, ''));
+                    updateSalary(finalVal);
+                    if (!isSandbox && finalVal) logSystemEvent(`Salary Updated: ${finalVal}`, 'action');
+                }}
+                placeholder="0.00"
+                className="w-full min-w-0 bg-transparent border-none text-2xl font-bold text-slate-800 placeholder-slate-300 outline-none pl-5 py-1 tracking-tight"
+              />
+            </span>
+          </label>
+          <button 
+            onClick={handleFindSalary}
+            disabled={isFindingSalary || isSandbox}
+            className="flex items-center gap-2 px-4 py-3 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-xl text-sm font-bold transition active:scale-95 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {isFindingSalary ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+            {isFindingSalary ? 'Checking...' : 'Find in bank'}
+          </button>
+        </div>
 
         {/* TILE 3: ALLOCATIONS STRIP (UNIFIED GRID) */}
         {salaryNum > 0 && (
-          <div className="bg-white rounded-[2.5rem] p-6 shadow-sm border border-slate-200/60 mb-6 animate-in slide-in-from-bottom-4">
+          <div className="bg-white rounded-[2rem] p-4 sm:p-6 shadow-sm border border-slate-200/60 mb-4 animate-in slide-in-from-bottom-4">
              
              {/* 1. Header Row (Updated with Help) */}
-             <div className="flex items-center justify-between mb-6 relative z-30">
+             <div className="flex items-center justify-between mb-3 relative z-30">
                 <div className="flex items-center gap-3">
                    <div className="p-2 bg-amber-100 text-amber-600 rounded-xl"><Target className="w-4 h-4" /></div>
                    <div>
@@ -7562,7 +7359,8 @@ export default function App() {
                 <div className="relative">
                    <button 
                      onClick={() => setShowMoneyMapTooltip(!showMoneyMapTooltip)}
-                     className="p-2 hover:bg-slate-100 rounded-full text-slate-400 hover:text-indigo-500 transition"
+                     aria-label="What is this?"
+                     className="w-11 h-11 flex items-center justify-center hover:bg-slate-100 rounded-full text-slate-500 hover:text-indigo-500 transition"
                    >
                      <HelpCircle className="w-5 h-5" />
                    </button>
@@ -7594,94 +7392,47 @@ export default function App() {
                 </div>
              </div>
 
-             {/* 2. UNIFIED MONEY GRID (With Isolation Logic) */}
-             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                
-                {/* A. MASTER CARD: CURRENT ACCOUNT */}
-                {/* Logic: Show if NO slice selected OR if 'current_account' is selected. Hide if a Pot or Expenses are selected. */}
-                {(!highlightedSlice || highlightedSlice === 'current_account') && (
-                  <div 
-                     className={`col-span-1 sm:col-span-2 md:col-span-3 relative overflow-hidden rounded-[2.5rem] p-6 text-white shadow-xl transition-all duration-500 group animate-in zoom-in-95
-                        ${highlightedSlice === 'current_account' ? 'ring-4 ring-offset-2 ring-slate-200 scale-[1.02]' : ''}`}
-                     style={{ backgroundColor: userSettings.bankDetails?.color || '#1e293b' }}
-                  >
-                     {/* Background Decoration */}
-                     {/* CHANGED: effectiveSettings.bankDetails */}
-                     {effectiveSettings.bankDetails?.logo && (
-                        <div className="absolute -right-8 -bottom-8 opacity-10 rotate-12 group-hover:rotate-6 group-hover:scale-110 transition duration-700">
-                           <img src={effectiveSettings.bankDetails.logo} className="w-56 h-56 object-contain invert" />
-                        </div>
-                     )}
-
-                     <div className="relative z-10 flex flex-col md:flex-row justify-between items-center gap-6">
-                        {/* Left: Identity */}
-                        <div className="flex items-center gap-4 w-full md:w-auto">
-                           <div className="bg-white/20 p-3 rounded-2xl backdrop-blur-md shadow-inner border border-white/10 shrink-0">
-                              {/* CHANGED: effectiveSettings.bankDetails */}
-                              {effectiveSettings.bankDetails?.logo ? (
-                                 <img src={effectiveSettings.bankDetails.logo} className="w-8 h-8 object-contain rounded-full bg-white p-0.5" />
-                              ) : (
-                                 <Wallet className="w-8 h-8 text-white" />
-                              )}
-                           </div>
-                           <div>
-                              <h3 className="text-xl font-bold leading-tight">Keep in {effectiveSettings.bankDetails?.name || 'Current Account'}</h3>
-                              <div className="flex items-center gap-2 text-sm font-medium opacity-70">
-                                 <span>Do not transfer</span>
-                                 <span className="w-1 h-1 bg-white rounded-full"></span>
-                                 <span>{currentAccountPercent.toFixed(0)}% Allocation</span>
-                              </div>
-                           </div>
-                        </div>
-
-                        {/* Right: Stats (Target vs Actual) */}
-                        <div className="flex items-center gap-2 md:gap-6 w-full md:w-auto justify-between md:justify-end">
-                           <div className="opacity-80 text-right">
-                              <p className="text-[10px] font-bold uppercase tracking-wider mb-0.5">Target</p>
-                              <p className="text-xl font-bold">{formatCurrency(currentAccountTarget, effectiveSettings.currency)}</p>
-                           </div>
-                           <div className="w-px h-10 bg-white/20"></div>
-                           <div className="bg-black/20 px-5 py-3 rounded-2xl border border-white/5 backdrop-blur-sm shadow-lg text-right">
-                              <p className="text-[10px] font-bold uppercase tracking-widest opacity-60 mb-1 text-emerald-200">Actual</p>
-                              <p className="text-3xl font-black tracking-tight text-white">{formatCurrency(currentAccountActual, effectiveSettings.currency)}</p>
-                           </div>
-                        </div>
-                     </div>
+             {/* 2. CURRENT ACCOUNT + POTS */}
+             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <div
+                  className="md:col-span-2 rounded-2xl px-4 py-3 text-white flex items-center gap-3"
+                  style={{ backgroundColor: effectiveSettings.bankDetails?.color || '#1e293b' }}
+                >
+                  <div className="shrink-0 w-9 h-9 flex items-center justify-center bg-white/20 rounded-xl">
+                    {effectiveSettings.bankDetails?.logo
+                      ? <img src={effectiveSettings.bankDetails.logo} alt="" className="w-7 h-7 object-contain rounded-full bg-white p-0.5" />
+                      : <Wallet className="w-5 h-5" />}
                   </div>
-                )}
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-sm sm:text-base truncate">Keep in {effectiveSettings.bankDetails?.name || 'Current Account'}</p>
+                    <p className="text-xs font-medium opacity-90">Target {formatCurrency(currentAccountTarget, effectiveSettings.currency)} · {currentAccountPercent.toFixed(0)}%</p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-xl font-black tracking-tight">{formatCurrency(currentAccountActual, effectiveSettings.currency)}</p>
+                    <p className="text-xs font-medium opacity-90">Actual</p>
+                  </div>
+                </div>
 
-                {/* B. REGULAR SAVINGS POTS */}
-                {/* Logic: Filter the list based on highlightedSlice */}
-                {effectiveAllocations
-                  .filter(plan => !highlightedSlice || highlightedSlice === plan.id)
-                  .map(plan => {
-                    const target = remainder * (plan.percentage / 100);
-                    const isLastToFill = (displayAllocations.length - filledPlansCount === 1);
-                    
-                    return (
-                      <div key={plan.id} className="animate-in zoom-in-95 duration-300">
-                        <AllocationCard 
-                          title={plan.name} 
-                          targetAmount={target}
-                          actualAmount={effectiveActuals[plan.id]}
-                          percentage={plan.percentage}
-                          hexColor={plan.hex || '#10b981'} 
-                          currency={effectiveSettings.currency}
-                          onUpdateActual={(val) => updateActualSavings(plan.id, val)}
-                          showRemainderButton={isLastToFill}
-                          onFillRemainder={() => fillRemainder(plan.id)}
-                          isTransferred={!!effectivePotTransfers[plan.id]}
-                          onToggleTransferred={() => togglePotTransferred(plan.id)}
-                        />
-                      </div>
-                  );
-                })}
+                {effectiveAllocations.map(plan => (
+                  <PotRow
+                    key={plan.id}
+                    title={plan.name}
+                    targetAmount={remainder * (plan.percentage / 100)}
+                    actualAmount={effectiveActuals[plan.id]}
+                    percentage={plan.percentage}
+                    hexColor={plan.hex || '#10b981'}
+                    currency={effectiveSettings.currency}
+                    onUpdateActual={(val) => updateActualSavings(plan.id, val)}
+                    isTransferred={!!effectivePotTransfers[plan.id]}
+                    onToggleTransferred={() => togglePotTransferred(plan.id)}
+                  />
+                ))}
 
                 {/* C. EMPTY STATE BUTTON (If no pots exist) */}
                 {effectiveAllocations.length === 0 && (
                    <button 
                      onClick={() => setShowSettings(true)}
-                     className="col-span-1 sm:col-span-2 min-h-[160px] flex flex-col items-center justify-center gap-3 rounded-[2.5rem] border-2 border-dashed border-slate-200 text-slate-400 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-500 transition-all group bg-slate-50/50"
+                     className="md:col-span-2 min-h-[160px] flex flex-col items-center justify-center gap-3 rounded-[2.5rem] border-2 border-dashed border-slate-200 text-slate-400 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-500 transition-all group bg-slate-50/50"
                    >
                       <div className="bg-white group-hover:bg-indigo-100 p-4 rounded-full shadow-sm transition-colors duration-300">
                          <Plus className="w-6 h-6 group-hover:scale-110 transition-transform" />
@@ -7696,10 +7447,17 @@ export default function App() {
         {/* TILE 4: EXPENSES LIST (The Wide Rectangle) */}
         <SpotlightCard className="overflow-hidden min-h-[400px]">
           {/* Header */}
-          <div className="p-6 border-b border-slate-100 flex flex-col md:flex-row justify-between items-center gap-4 bg-white/50 backdrop-blur-sm sticky top-0 z-20">
+          <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col md:flex-row justify-between items-center gap-4 relative z-20">
              <div className="flex items-center gap-3 w-full md:w-auto">
                <div className="bg-slate-900 text-white p-2.5 rounded-xl shadow-lg shadow-slate-200"><TrendingUp className="w-5 h-5" /></div>
-               <h3 className="font-bold text-slate-800 text-lg">Expenses</h3>
+               <div>
+                  <h3 className="font-bold text-slate-800 text-lg leading-tight">Expenses</h3>
+                  {displayExpensesAll.length > 0 && (
+                    <p className="text-sm font-medium text-slate-600">
+                      {paidBillsCount} of {displayExpensesAll.length} paid · <strong className="text-slate-800">{leftToPay > 0 ? `${formatCurrency(leftToPay, effectiveSettings.currency)} left to pay` : 'nothing left to pay'}</strong>
+                    </p>
+                  )}
+               </div>
              </div>
              
              {/* Search & Actions */}
@@ -7714,11 +7472,12 @@ export default function App() {
                     className="w-full pl-11 pr-4 py-3 bg-slate-50 rounded-2xl border border-transparent focus:bg-white focus:border-emerald-100 focus:ring-4 focus:ring-emerald-500/10 text-sm font-medium transition outline-none"
                   />
                 </div>
-                <button onClick={() => setShowConfigureModal(true)} className="bg-slate-50 hover:bg-slate-100 text-slate-600 p-3 rounded-2xl transition border border-transparent hover:border-slate-200" title="Configure Bills">
-                   <Settings className="w-5 h-5" />
-                </button>
-                <button onClick={toggleSort} className="bg-slate-50 hover:bg-slate-100 text-slate-600 p-3 rounded-2xl transition border border-transparent hover:border-slate-200"><ArrowUpDown className="w-5 h-5" /></button>
-                <button onClick={copyFromPreviousMonth} className="bg-slate-50 hover:bg-slate-100 text-slate-600 p-3 rounded-2xl transition border border-transparent hover:border-slate-200" title="Copy Previous"><Copy className="w-5 h-5" /></button>
+                <ExpenseOptionsMenu
+                   sortMode={sortMode}
+                   onSort={chooseSort}
+                   onConfigure={() => setShowConfigureModal(true)}
+                   onCopy={copyFromPreviousMonth}
+                />
              </div>
           </div>
 
@@ -7755,10 +7514,10 @@ export default function App() {
                                    onEdit={() => { triggerHaptic(); setEditingExpenseId(expense.id); }}
                                    onDelete={handleVacuum}
                                 >
-                                  <div className="p-3 sm:p-4 sm:px-6 flex justify-between items-center group hover:bg-slate-50/80 transition-all duration-200 gap-2 sm:gap-4">
+                                  <div className="py-2 pl-1 pr-3 sm:pl-3 sm:pr-6 flex justify-between items-center group hover:bg-slate-50/80 transition-all duration-200 gap-2 sm:gap-4">
                                     
                                     {/* ✅ LEFT SIDE */}
-                                    <div className="flex items-center gap-2 sm:gap-4 flex-1 min-w-0">
+                                    <div className="flex items-center gap-1 sm:gap-3 flex-1 min-w-0">
                                       
                                       {/* ✅ CHECKBOX */}
                                       {expense.linkedMerchant ? (
@@ -7771,9 +7530,13 @@ export default function App() {
                                               e.stopPropagation();
                                               toggleExpensePaid(expense.id);
                                             }}
-                                            className={`shrink-0 w-5 h-5 sm:w-6 sm:h-6 rounded-md border-2 flex items-center justify-center transition-all ${expense.paid ? 'bg-emerald-500 border-emerald-500 text-white shadow-sm' : 'border-slate-300 bg-slate-50 hover:border-emerald-400'}`}
+                                            aria-pressed={!!expense.paid}
+                                            aria-label={`${expense.name} paid`}
+                                            className="shrink-0 w-11 h-11 flex items-center justify-center"
                                           >
-                                            {expense.paid && <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3]" />}
+                                            <span className={`w-6 h-6 rounded-md border-2 flex items-center justify-center transition-all ${expense.paid ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 bg-white'}`}>
+                                              {expense.paid && <Check className="w-4 h-4 stroke-[3]" />}
+                                            </span>
                                           </button>
                                       )}
 
@@ -7786,7 +7549,7 @@ export default function App() {
                                          )}
                                       </div>
                                       
-                                      <div className={`flex-1 min-w-0 transition-opacity duration-300 ${expense.paid ? 'opacity-40' : 'opacity-100'}`}>
+                                      <div className={`flex-1 min-w-0 transition-opacity duration-300 ${expense.paid ? 'opacity-70' : 'opacity-100'}`}>
                                         {isEditing ? (
                                           <input 
                                             autoFocus
@@ -7801,21 +7564,11 @@ export default function App() {
                                                 <p className={`font-bold text-slate-700 truncate text-sm sm:text-base transition-all ${expense.paid ? 'line-through decoration-slate-500 decoration-2' : ''}`}>{expense.name}</p>
                                             </div>
                                           )}
-                                        <p className="text-[10px] sm:text-xs text-slate-400 flex items-center gap-1 truncate mt-0.5">
-                                           <span className={`shrink-0 w-1.5 h-1.5 rounded-full ${expense.type === 'fixed' ? 'bg-indigo-400' : expense.type === 'credit_card' ? 'bg-purple-400' : expense.type === 'mortgage' ? 'bg-blue-500' : 'bg-emerald-400'}`}></span>
-                                           <span className="truncate capitalize">{expense.type.replace('_', ' ')}</span>
-                                           
-                                           {/* UPDATED BADGE */}
-                                           {expense.linkedMerchants?.length > 0 && (
-                                          <div className="text-[9px] text-slate-400 pr-2 sm:pr-3 text-right">
-                                              {expense.paid ? (
-                                                  <span className="text-emerald-500 font-bold">Paid: {expense.paidDate}</span>
-                                              ) : (
-                                                  <span className="flex items-center gap-1 opacity-70"><RefreshCw className="w-2.5 h-2.5 animate-spin-slow" /> Awaiting Sync</span>
-                                              )}
-                                          </div>
-                                      )}
-                                        </p>
+                                        {expense.linkedMerchants?.length > 0 && (
+                                          <p className={`text-xs font-medium mt-0.5 ${expense.paid ? 'text-emerald-700' : 'text-slate-500'}`}>
+                                            {expense.paid ? `Paid: ${expense.paidDate || 'manually'}` : 'Waiting for bank'}
+                                          </p>
+                                        )}
                                       </div>
                                     </div>
                                     
@@ -7841,7 +7594,7 @@ export default function App() {
                                         ) : (
                                           <button 
                                             onClick={() => { triggerHaptic(); setEditingExpenseId(expense.id); }}
-                                            className={`flex items-center gap-1 sm:gap-2 hover:bg-white px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl transition ${expense.amount === 0 ? 'bg-orange-50 ring-1 ring-orange-200 text-orange-600' : 'text-slate-700'} ${expense.paid && !expense.linkedMerchant ? 'line-through decoration-slate-500 decoration-2 opacity-40' : ''} print:hover:bg-transparent print:p-0 print:ring-0`}
+                                            className={`flex items-center gap-1 sm:gap-2 hover:bg-white px-2 min-h-[44px] sm:px-3 rounded-lg sm:rounded-xl transition ${expense.amount === 0 ? 'bg-orange-50 ring-1 ring-orange-200 text-orange-600' : 'text-slate-700'} ${expense.paid && !expense.linkedMerchant ? 'line-through decoration-slate-500 decoration-2 opacity-70' : ''} print:hover:bg-transparent print:p-0 print:ring-0`}
                                           >
                                             {expense.amount === 0 ? (
                                               <span className="text-xs sm:text-sm font-bold flex items-center gap-1">
@@ -7907,10 +7660,25 @@ export default function App() {
           
            {/* Footer Summary */}
            <div className="p-6 bg-slate-50/50 text-right border-t border-slate-100">
-             <span className="text-sm font-medium text-slate-500 mr-3">Total Outgoings:</span>
+             <span className="text-sm font-medium text-slate-600 mr-3">Total Outgoings:</span>
              <span className="text-xl font-bold text-slate-800 tracking-tight">{formatCurrency(totalExpenses, effectiveSettings.currency)}</span>
           </div>
         </SpotlightCard>
+
+        {/* WHERE YOUR MONEY GOES */}
+        {salaryNum > 0 && (
+          <div className="mt-4">
+            <BudgetWheel 
+              salary={effectiveSalary}
+              expenses={displayExpensesAllRaw}
+              allocations={effectiveAllocations}
+              currency={effectiveSettings.currency}
+              activeSlice={highlightedSlice}
+              onSliceClick={setHighlightedSlice}
+              bankColor={effectiveSettings.bankDetails?.color}
+            />
+          </div>
+        )}
         
         {/* Creator Footer (Boxed) */}
         <div className="py-12 flex justify-center print:hidden relative z-10">
